@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { GoogleOAuthProvider } from "@react-oauth/google";
+import { ApiSettingsTab } from "../components/ApiSettingsTab";
 import { AuthCard } from "../components/AuthCard";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { CourierKeysTab } from "../components/CourierKeysTab";
@@ -19,7 +20,8 @@ const GOOGLE_CLIENT_ID =
 
 export default function ShipFlowApp() {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [activeTab, setActiveTab] = useState<"overview" | "keys" | "profile">("overview");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<"overview" | "keys" | "settings" | "profile">("overview");
   const [mcpToken, setMcpToken] = useState("");
   const [keys, setKeys] = useState<CourierKey[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -74,6 +76,7 @@ export default function ShipFlowApp() {
     profile: UserProfile,
     options?: { mode: "login" | "signup"; password?: string; googleIdToken?: string }
   ) => {
+    setAuthLoading(true);
     try {
       const endpoint = options?.googleIdToken
         ? `${API_URL}/auth/google`
@@ -119,7 +122,9 @@ export default function ShipFlowApp() {
         setKeys(await keysRes.json());
       }
     } catch {
-      showToast("error", "Cannot reach backend server (http://localhost:8005).");
+      showToast("error", `Cannot reach backend server (${API_URL}).`);
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -220,7 +225,7 @@ export default function ShipFlowApp() {
     return (
       <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
         <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
-        <AuthCard onLogin={handleLogin} onError={(msg) => showToast("error", msg)} />
+        <AuthCard onLogin={handleLogin} onError={(msg) => showToast("error", msg)} loading={authLoading} />
       </GoogleOAuthProvider>
     );
   }
@@ -269,7 +274,7 @@ export default function ShipFlowApp() {
                 onClick={() => {
                   localStorage.setItem("sf_mcp_modal_seen", "1");
                   setShowMcpModal(false);
-                  setActiveTab("overview");
+                  setActiveTab("settings");
                 }}
                 className="px-4 py-2 rounded-xl bg-[#111B2E] text-white text-xs font-semibold cursor-pointer"
               >
@@ -297,7 +302,14 @@ export default function ShipFlowApp() {
       <main className="flex-1 bg-white rounded-2xl shadow-sm border border-slate-300/70 p-4 md:p-5 min-w-0">
         <AnimatePresence mode="wait">
           {activeTab === "overview" && (
-            <OverviewTab mcpToken={mcpToken} onRotateToken={handleRotateToken} />
+            <OverviewTab
+              keysCount={keys.length}
+              shopName={user.shopName}
+              onGoToSettings={() => setActiveTab("settings")}
+            />
+          )}
+          {activeTab === "settings" && (
+            <ApiSettingsTab mcpToken={mcpToken} onRotateToken={handleRotateToken} />
           )}
           {activeTab === "keys" && (
             <CourierKeysTab

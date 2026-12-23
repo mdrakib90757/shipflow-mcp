@@ -12,9 +12,10 @@ interface AuthCardProps {
     options?: { mode: "login" | "signup"; password?: string; googleIdToken?: string }
   ) => void;
   onError: (msg: string) => void;
+  loading?: boolean;
 }
 
-export function AuthCard({ onLogin, onError }: AuthCardProps) {
+export function AuthCard({ onLogin, onError, loading = false }: AuthCardProps) {
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -156,9 +157,10 @@ export function AuthCard({ onLogin, onError }: AuthCardProps) {
             whileHover={{ scale: 1.01 }}
             whileTap={{ scale: 0.98 }}
             type="submit"
-            className="w-full py-2.5 rounded-xl bg-[#111B2E] text-white text-sm font-semibold hover:bg-slate-800 shadow-md shadow-slate-900/20 transition cursor-pointer"
+            disabled={loading}
+            className="w-full py-2.5 rounded-xl bg-[#111B2E] text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-60 shadow-md shadow-slate-900/20 transition cursor-pointer"
           >
-            {authMode === "login" ? "Sign In" : "Create Merchant Account"}
+            {loading ? "Signing in..." : authMode === "login" ? "Sign In" : "Create Merchant Account"}
           </motion.button>
         </form>
 

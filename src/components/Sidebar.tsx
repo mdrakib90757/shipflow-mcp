@@ -1,13 +1,13 @@
 "use client";
 
-import { Key, Layers, LogOut, Truck, User } from "lucide-react";
+import { Home, Key, LogOut, Settings, Truck, User } from "lucide-react";
 import { UserProfile } from "../types/shipflow";
 
 interface SidebarProps {
   user: UserProfile;
   keysCount: number;
-  activeTab: "overview" | "keys" | "profile";
-  onSelectTab: (tab: "overview" | "keys" | "profile") => void;
+  activeTab: "overview" | "keys" | "settings" | "profile";
+  onSelectTab: (tab: "overview" | "keys" | "settings" | "profile") => void;
   onLogout: () => void;
 }
 
@@ -27,8 +27,9 @@ export function Sidebar({ user, keysCount, activeTab, onSelectTab, onLogout }: S
 
         <nav className="space-y-1.5">
           {[
-            { id: "overview", label: "Overview & MCP", icon: Layers },
+            { id: "overview", label: "Home", icon: Home },
             { id: "keys", label: `Courier Keys (${keysCount})`, icon: Key },
+            { id: "settings", label: "API & MCP Setup", icon: Settings },
             { id: "profile", label: "Profile & Account", icon: User },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -37,7 +38,7 @@ export function Sidebar({ user, keysCount, activeTab, onSelectTab, onLogout }: S
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => onSelectTab(tab.id as "overview" | "keys" | "profile")}
+                onClick={() => onSelectTab(tab.id as "overview" | "keys" | "settings" | "profile")}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
                   active
                     ? "bg-[#8E949B]/25 text-white border border-slate-500/40"

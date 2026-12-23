@@ -24,10 +24,15 @@ export function ProfileTab({ user, onUpdateUser, onDeleteAccount }: ProfileTabPr
       transition={{ duration: 0.25 }}
       className="max-w-xl space-y-6"
     >
-      <div className="bg-slate-50 rounded-2xl border border-slate-200 p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <User className="w-5 h-5 text-[#111B2E]" />
-          <h2 className="text-base font-bold text-[#111B2E]">Merchant Profile</h2>
+      <div className="bg-slate-50 rounded-2xl border border-slate-200 p-6 space-y-5">
+        <div className="flex items-center gap-3.5 pb-4 border-b border-slate-200">
+          <div className="w-12 h-12 rounded-2xl bg-[#111B2E] text-white flex items-center justify-center text-base font-bold">
+            {(user.name || "M").charAt(0).toUpperCase()}
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-[#111B2E]">{user.name}</h2>
+            <p className="text-xs text-slate-500">{user.shopName} · {user.email}</p>
+          </div>
         </div>
         <div className="space-y-3">
           <div>
