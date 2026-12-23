@@ -6,6 +6,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import httpx
+from fastapi.responses import JSONResponse, RedirectResponse
+import urllib.parse
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from google.auth.transport import requests as google_requests
@@ -330,16 +332,107 @@ def rotate_token(user_id: int, db: Session = Depends(get_db)):
     return {"token": raw}
 
 
+def _base_url(request: Request) -> str:
+    scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host", request.url.netloc)
+    return f"{scheme}://{host}"
+
+
+@app.get("/.well-known/oauth-protected-resource")
+def oauth_protected_resource(request: Request):
+    base = _base_url(request)
+    return {"resource": f"{base}/mcp", "authorization_servers": [base], "bearer_methods_supported": ["header"]}
+
+
+@app.get("/.well-known/oauth-authorization-server")
+def oauth_authorization_server(request: Request):
+    base = _base_url(request)
+    return {
+        "issuer": base,
+        "authorization_endpoint": f"{base}/authorize",
+        "token_endpoint": f"{base}/token",
+        "registration_endpoint": f"{base}/register",
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "code_challenge_methods_supported": ["S256"],
+        "token_endpoint_auth_methods_supported": ["none"],
+    }
+
+
+@app.post("/register", status_code=201)
+async def register_oauth_client(request: Request):
+    body = await request.json()
+    return {
+        "client_id": "shipflow-mcp-client",
+        "client_name": body.get("client_name", "MCP Client"),
+        "redirect_uris": body.get("redirect_uris", []),
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    }
+
+
+@app.get("/authorize")
+def authorize_oauth(request: Request):
+    redirect_uri = request.query_params.get("redirect_uri", "")
+    state = request.query_params.get("state", "")
+    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+    query = urllib.parse.urlencode({"oauth_redirect": redirect_uri, "oauth_state": state})
+    return RedirectResponse(url=f"{frontend_url}/?{query}", status_code=302)
+
+
+@app.post("/token")
+async def oauth_token(request: Request, db: Session = Depends(get_db)):
+    ct = request.headers.get("content-type", "")
+    data = await request.json() if "application/json" in ct else dict(await request.form())
+    grant_type = data.get("grant_type")
+    if grant_type == "authorization_code":
+        import base64
+        try:
+            code = str(data.get("code", ""))
+            padded = code + "=" * (-len(code) % 4)
+            decoded = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+            return {
+                "access_token": decoded["access_token"],
+                "refresh_token": decoded.get("refresh_token", ""),
+                "token_type": "Bearer",
+                "expires_in": 900,
+            }
+        except Exception:
+            raise HTTPException(status_code=400, detail="invalid_grant")
+    if grant_type == "refresh_token":
+        rt = str(data.get("refresh_token", ""))
+        try:
+            payload = jwt.decode(rt, JWT_SECRET, algorithms=[JWT_ALGO])
+            uid = int(payload["sub"])
+            return {"access_token": create_jwt(uid), "refresh_token": create_refresh_jwt(uid), "token_type": "Bearer", "expires_in": 900}
+        except JWTError:
+            raise HTTPException(status_code=400, detail="invalid_grant")
+    raise HTTPException(status_code=400, detail="unsupported_grant_type")
+
+
 @app.post("/mcp")
 async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
     auth = request.headers.get("authorization", "")
+    base = _base_url(request)
+    unauth_headers = {"WWW-Authenticate": f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'}
     if not auth.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="Bearer sf_... token required")
+        raise HTTPException(status_code=401, detail="Authentication required", headers=unauth_headers)
     raw_token = auth.split(" ", 1)[1].strip()
-    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-    tok = db.query(ApiToken).filter(ApiToken.token_hash == token_hash, ApiToken.revoked.is_(False)).first()
-    if not tok:
-        raise HTTPException(status_code=401, detail="Invalid or revoked ShipFlow token")
+    user_id: Optional[int] = None
+    if raw_token.startswith("sf_"):
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        tok = db.query(ApiToken).filter(ApiToken.token_hash == token_hash, ApiToken.revoked.is_(False)).first()
+        if tok:
+            user_id = tok.user_id
+    else:
+        try:
+            payload = jwt.decode(raw_token, JWT_SECRET, algorithms=[JWT_ALGO])
+            user_id = int(payload["sub"])
+        except JWTError:
+            user_id = None
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid or expired token", headers=unauth_headers)
 
     body = await request.json()
     req_id = body.get("id")
@@ -372,7 +465,7 @@ async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
     if method == "tools/call":
         key_row = (
             db.query(CourierKey)
-            .filter(CourierKey.user_id == tok.user_id, CourierKey.courier == "steadfast")
+            .filter(CourierKey.user_id == user_id, CourierKey.courier == "steadfast")
             .order_by(CourierKey.id.desc())
             .first()
         )

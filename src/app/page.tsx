@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 import { AuthCard } from "../components/AuthCard";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { CourierKeysTab } from "../components/CourierKeysTab";
 import { OverviewTab } from "../components/OverviewTab";
 import { ProfileTab } from "../components/ProfileTab";
@@ -22,6 +23,12 @@ export default function ShipFlowApp() {
   const [mcpToken, setMcpToken] = useState("");
   const [keys, setKeys] = useState<CourierKey[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   useEffect(() => {
     const rawUser = localStorage.getItem("sf_user");
@@ -42,6 +49,21 @@ export default function ShipFlowApp() {
     }
   }, []);
 
+  const [showMcpModal, setShowMcpModal] = useState(false);
+
+  const maybeRedirectOAuth = (accessToken?: string, refreshToken?: string) => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthRedirect = params.get("oauth_redirect");
+    const oauthState = params.get("oauth_state") || "";
+    if (oauthRedirect && accessToken) {
+      const payload = JSON.stringify({ access_token: accessToken, refresh_token: refreshToken || "" });
+      const code = btoa(payload).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const sep = oauthRedirect.includes("?") ? "&" : "?";
+      window.location.href = `${oauthRedirect}${sep}code=${encodeURIComponent(code)}&state=${encodeURIComponent(oauthState)}`;
+      return true;
+    }
+    return false;
+  };
   const showToast = (type: "success" | "error", text: string) => {
     const id = Date.now().toString() + Math.random().toString(36).slice(2, 6);
     setToasts((prev) => [...prev, { id, type, text }]);
@@ -86,7 +108,11 @@ export default function ShipFlowApp() {
         email: data.email,
       };
       localStorage.setItem("sf_user", JSON.stringify(loggedUser));
+      if (maybeRedirectOAuth(data.access_token, data.refresh_token)) return;
       setUser(loggedUser);
+      if (!localStorage.getItem("sf_mcp_modal_seen")) {
+        setShowMcpModal(true);
+      }
       showToast("success", `Welcome, ${data.name}!`);
       const keysRes = await fetch(`${API_URL}/keys/${data.id}`);
       if (keysRes.ok) {
@@ -202,12 +228,70 @@ export default function ShipFlowApp() {
   return (
     <div className="min-h-screen bg-[#E5E7EB] text-[#111B2E] p-2.5 md:p-3 flex flex-col md:flex-row gap-3">
       <ToastContainer toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        onConfirm={() => {
+          confirmState?.onConfirm();
+          setConfirmState(null);
+        }}
+        onCancel={() => setConfirmState(null)}
+      />
+      {showMcpModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-[#111B2E]">Connect ShipFlow MCP (2 Ways)</h3>
+            <div className="space-y-2.5 text-xs">
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50">
+                <p className="font-bold text-[#111B2E]">1. Auto OAuth 2.1 (No Token Needed)</p>
+                <p className="text-slate-600 mt-0.5">Just add the MCP URL in OpenCode/Cursor; it opens login automatically.</p>
+              </div>
+              <div className="p-3 rounded-xl border border-slate-300 bg-slate-100/70">
+                <p className="font-bold text-[#111B2E]">2. Personal Token (sf_live_...)</p>
+                <p className="text-slate-600 mt-0.5">Generate a permanent token in Overview & MCP and paste it in headers.</p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem("sf_mcp_modal_seen", "1");
+                  setShowMcpModal(false);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem("sf_mcp_modal_seen", "1");
+                  setShowMcpModal(false);
+                  setActiveTab("overview");
+                }}
+                className="px-4 py-2 rounded-xl bg-[#111B2E] text-white text-xs font-semibold cursor-pointer"
+              >
+                Go to MCP Setup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <Sidebar
         user={user}
         keysCount={keys.length}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        onLogout={clearSession}
+        onLogout={() =>
+          setConfirmState({
+            title: "Logout from ShipFlow?",
+            description: "You will need to sign in again to manage your courier keys.",
+            confirmLabel: "Logout",
+            onConfirm: clearSession,
+          })
+        }
       />
 
       <main className="flex-1 bg-white rounded-2xl shadow-sm border border-slate-300/70 p-4 md:p-5 min-w-0">
@@ -219,7 +303,14 @@ export default function ShipFlowApp() {
             <CourierKeysTab
               keys={keys}
               onSaveKey={handleSaveKey}
-              onDeleteKey={handleDeleteKey}
+              onDeleteKey={(id) =>
+                setConfirmState({
+                  title: "Delete Courier Key?",
+                  description: "Any AI agent using this courier key will stop working.",
+                  confirmLabel: "Delete Key",
+                  onConfirm: () => handleDeleteKey(id),
+                })
+              }
               onError={(msg) => showToast("error", msg)}
             />
           )}
@@ -227,7 +318,14 @@ export default function ShipFlowApp() {
             <ProfileTab
               user={user}
               onUpdateUser={handleUpdateUser}
-              onDeleteAccount={handleDeleteAccount}
+              onDeleteAccount={() =>
+                setConfirmState({
+                  title: "Delete Account Permanently?",
+                  description: "This will permanently delete your profile, courier keys, and MCP tokens.",
+                  confirmLabel: "Delete Account",
+                  onConfirm: handleDeleteAccount,
+                })
+              }
             />
           )}
         </AnimatePresence>

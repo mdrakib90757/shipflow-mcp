@@ -84,6 +84,7 @@ export function CourierKeysTab({ keys, onSaveKey, onDeleteKey, onError }: Courie
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input
             type="text"
+            autoComplete="off"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Key / Courier Name"
@@ -91,6 +92,7 @@ export function CourierKeysTab({ keys, onSaveKey, onDeleteKey, onError }: Courie
           />
           <input
             type="text"
+            autoComplete="off"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder="Api-Key"
@@ -98,6 +100,7 @@ export function CourierKeysTab({ keys, onSaveKey, onDeleteKey, onError }: Courie
           />
           <input
             type="password"
+            autoComplete="new-password"
             value={secretKey}
             onChange={(e) => setSecretKey(e.target.value)}
             placeholder="Secret-Key"

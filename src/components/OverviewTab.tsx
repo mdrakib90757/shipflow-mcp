@@ -11,8 +11,9 @@ interface OverviewTabProps {
 
 export function OverviewTab({ mcpToken, onRotateToken }: OverviewTabProps) {
   const [copied, setCopied] = useState<string | null>(null);
-  const mcpUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/api/mcp` : "https://your-domain.vercel.app/api/mcp";
+  const [agentTab, setAgentTab] = useState<"opencode" | "vscode" | "cursor">("opencode");
+  const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8005").replace(/\/$/, "");
+  const mcpUrl = `${apiBase}/mcp`;
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard?.writeText(text);
@@ -20,21 +21,59 @@ export function OverviewTab({ mcpToken, onRotateToken }: OverviewTabProps) {
     setTimeout(() => setCopied(null), 2000);
   };
 
-  const openCodeConfig = JSON.stringify(
-    {
-      $schema: "https://opencode.ai/config.json",
-      mcp: {
-        shipflow: {
-          type: "remote",
-          url: mcpUrl,
-          headers: { Authorization: `Bearer ${mcpToken}` },
-          enabled: true,
+  const tokenVal = mcpToken || "YOUR_SHIPFLOW_TOKEN";
+  const configs: Record<"opencode" | "vscode" | "cursor", { file: string; code: string }> = {
+    opencode: {
+      file: "opencode.json",
+      code: JSON.stringify(
+        {
+          $schema: "https://opencode.ai/config.json",
+          mcp: {
+            shipflow: {
+              type: "remote",
+              url: mcpUrl,
+              headers: { Authorization: `Bearer ${tokenVal}` },
+              enabled: true,
+            },
+          },
         },
-      },
+        null,
+        2
+      ),
     },
-    null,
-    2
-  );
+    vscode: {
+      file: ".vscode/mcp.json",
+      code: JSON.stringify(
+        {
+          servers: {
+            shipflow: {
+              type: "http",
+              url: mcpUrl,
+              headers: { Authorization: `Bearer ${tokenVal}` },
+            },
+          },
+        },
+        null,
+        2
+      ),
+    },
+    cursor: {
+      file: "mcp_config.json",
+      code: JSON.stringify(
+        {
+          mcpServers: {
+            shipflow: {
+              httpUrl: mcpUrl,
+              headers: { Authorization: `Bearer ${tokenVal}` },
+            },
+          },
+        },
+        null,
+        2
+      ),
+    },
+  };
+  const activeConfig = configs[agentTab];
 
   return (
     <motion.div
@@ -109,22 +148,41 @@ export function OverviewTab({ mcpToken, onRotateToken }: OverviewTabProps) {
           </button>
         </div>
 
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: "opencode", label: "OpenCode" },
+            { id: "vscode", label: "VS Code / Copilot" },
+            { id: "cursor", label: "Antigravity / Cursor / Claude" },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setAgentTab(t.id as "opencode" | "vscode" | "cursor")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                agentTab === t.id ? "bg-[#111B2E] text-white" : "bg-white border border-slate-200 text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         <div className="rounded-xl border border-slate-200 bg-[#111B2E] text-slate-100 overflow-hidden">
           <div className="px-4 py-2.5 bg-slate-900 flex items-center justify-between border-b border-slate-800">
             <div className="flex items-center gap-2">
               <Bot className="w-4 h-4 text-slate-300" />
-              <span className="text-xs font-mono">opencode.json</span>
+              <span className="text-xs font-mono">{activeConfig.file}</span>
             </div>
             <button
               type="button"
-              onClick={() => copyText("config", openCodeConfig)}
+              onClick={() => copyText("config", activeConfig.code)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white cursor-pointer"
             >
               {copied === "config" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               {copied === "config" ? "Copied!" : "Copy Config"}
             </button>
           </div>
-          <pre className="p-4 text-xs font-mono overflow-x-auto leading-relaxed">{openCodeConfig}</pre>
+          <pre className="p-4 text-xs font-mono overflow-x-auto leading-relaxed">{activeConfig.code}</pre>
         </div>
       </div>
     </motion.div>
